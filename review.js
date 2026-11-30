@@ -141,7 +141,8 @@ function weekHTML(arg) {
   const notes = S.settings.weekly || {}, prev = notes[addDays(mon, -7)], mine = notes[mon] || {};
   return `
   <div class="week-nav"><a class="icon-btn" href="#review/week/${addDays(mon, -7)}" aria-label="Previous week">‹</a>
-    <h2>${fmtDate(mon)} – ${fmtDate(sun)}</h2><a class="icon-btn" href="#review/week/${addDays(mon, 7)}" aria-label="Next week">›</a></div>
+    <h2>${fmtDate(mon)} – ${fmtDate(sun)}</h2><a class="icon-btn" href="#review/week/${addDays(mon, 7)}" aria-label="Next week">›</a>
+    ${sess.length ? `<button class="btn ghost" id="wk-card" type="button" data-mon="${mon}" style="margin-left:auto">Report card</button>` : ''}</div>
   ${!sess.length ? '<article class="card"><p class="empty" style="margin:0">No session logged this week.</p></article>' : `
   <section class="stats" aria-label="This week"><div class="stats-sub c4">
     ${stat('Net result', fmtR(st.netR), cls(st.netR), st.pnl != null ? `<span class="${cls(st.pnl)}">${fmtUsd(st.pnl)}</span>` : '')}
@@ -175,6 +176,8 @@ function weekHTML(arg) {
   </section>`}`;
 }
 function bindWeek(arg) {
+  const card = $('#wk-card');
+  if (card) card.addEventListener('click', async () => { card.disabled = true; try { await exportWeekCard(card.dataset.mon); } finally { card.disabled = false; } });
   const ta = $('#wk-change');
   if (!ta) return;
   const mon = mondayOf(arg || today());
