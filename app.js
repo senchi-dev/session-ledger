@@ -129,7 +129,7 @@ const prefs = (() => {
 })();
 
 const DEFAULT_SETTINGS = {
-  accountSize: 10000, testTarget: 50, expTarget: 0.3, lastBackup: null,
+  accountSize: 10000, riskPct: 1, testTarget: 50, expTarget: 0.3, lastBackup: null,
   instruments: [
     { name: 'US100.cash', ppl: 1 }, { name: 'US500.cash', ppl: 1 }, { name: 'US30.cash', ppl: 1 },
     { name: 'NQ', ppl: 20 }, { name: 'MNQ', ppl: 2 }, { name: 'ES', ppl: 50 }, { name: 'MES', ppl: 5 },
@@ -410,10 +410,14 @@ function roomR(t) {
   return r > 0 ? r : null;
 }
 
+const rUnitUsd = t => { const st = S.settings || {}, a = num(st.accountSize), pct = num(st.riskPct) ?? 1; return t && t.acct === 'live' && a && pct ? a * pct / 100 : null; };
 function tradeR(t) {
   if (!t || t.kind !== 'trade') return null;
   const o = num(t.rOverride);
   if (o != null) return o;
+  // live account: 1R = riskPct % of the account size (1% of $10,000 = $100), measured on the broker P&L
+  const unit = rUnitUsd(t);
+  if (unit) { const p = num(t.pnl); if (p != null && (!exitRows(t).length || Math.abs(exitsPct(t) - 100) <= 0.5)) return p / unit; }
   const rows = exitRows(t);
   if (rows.length) {
     if (Math.abs(exitsPct(t) - 100) > 0.5) return null;   // part of the position is still open, or the sizes don't add up
@@ -2029,10 +2033,11 @@ async function viewSettings() {
       <h2 style="margin-bottom:14px">Account &amp; risk</h2>
       <div class="set-grid">
         ${setField('accountSize', 'Account size ($)', st.accountSize)}
+        ${setField('riskPct', '1R = % of account', st.riskPct ?? 1)}
         ${setField('testTarget', 'System test size (trades)', st.testTarget)}
         ${setField('expTarget', 'Expectancy target (R)', st.expTarget)}
       </div>
-      <p class="small muted" style="margin:14px 0 0">Risk is set on each trade; a new trade starts from the last risk you used.</p>
+      <p class="small muted" style="margin:14px 0 0">On the live account 1R is ${esc(String(st.riskPct ?? 1))}% of the account size, measured on the broker P&amp;L, so a trade that risked less counts for less. Risk is set on each trade; a new trade starts from the last risk you used.</p>
     </article>
     <article class="card">
       <div class="card-h"><h2>Instruments</h2><span class="muted small">$ per point for 1 lot</span></div>
