@@ -2305,7 +2305,7 @@ async function route() {
   else if (view === 'settings') await viewSettings();
   else if (view === 'playbook') viewPlaybook();
   else if (view === 'import') viewImport();
-  else if (view === 'review') viewReview(id === 'checkpoint' ? 'checkpoint' : 'week', location.hash.split('/')[2]);
+  else if (view === 'review') viewReview(id === 'checkpoint' || id === 'month' ? id : 'week', location.hash.split('/')[2]);
   else viewDashboard();
   window.scrollTo(0, 0);
   renderTicker();

@@ -118,16 +118,65 @@ const mondayOf = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return isoDay(x); };
 
 function viewReview(tab, arg) {
-  const body = tab === 'checkpoint' ? checkpointHTML(arg) : weekHTML(arg);
+  const body = tab === 'checkpoint' ? checkpointHTML(arg) : tab === 'month' ? monthHTML(arg) : weekHTML(arg);
+  const SUB = { checkpoint: 'What your numbers say so far, and the one change to make.', month: 'The month in one page: results, weeks, mistakes and lessons.', week: 'The week in one page, and the one change for next week.' };
   app.innerHTML = `
   ${sampleBanner()}
   <header class="page-head">
-    <div><h1>Review</h1><p class="sub">${tab === 'checkpoint' ? 'What your numbers say so far, and the one change to make.' : 'The week in one page, and the one change for next week.'}</p></div>
-    <div class="seg" role="group"><a class="btn ${tab === 'checkpoint' ? 'ghost' : ''}" href="#review/week">Week</a><a class="btn ${tab === 'checkpoint' ? '' : 'ghost'}" href="#review/checkpoint">Checkpoint</a></div>
+    <div><h1>Review</h1><p class="sub">${SUB[tab]}</p></div>
+    <div class="seg" role="group">${[['week', 'Week'], ['month', 'Month'], ['checkpoint', 'Checkpoint']].map(([k, l]) => `<a class="btn ${tab === k ? '' : 'ghost'}" href="#review/${k}">${l}</a>`).join('')}</div>
   </header>
   <div class="ed-sections">${body}</div>`;
   bindSampleBanner(() => viewReview(tab, arg));
-  if (tab === 'checkpoint') bindCheckpoint(); else bindWeek(arg);
+  if (tab === 'checkpoint') bindCheckpoint(); else if (tab === 'month') bindMonth(); else bindWeek(arg);
+}
+
+// ── month
+const ymOf = d => d.slice(0, 7);
+const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number), x = new Date(y, m - 1 + n, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
+function monthHTML(arg) {
+  const ym = /^\d{4}-\d{2}$/.test(arg || '') ? arg : ymOf(today());
+  const first = `${ym}-01`, last = monthEnd(ym);
+  const sess = S.sessions.filter(s => s.date >= first && s.date <= last).sort((a, b) => a.date.localeCompare(b.date));
+  const rows = sess.flatMap(rowsOf), st = stats(rows), rd = readStats(sess);
+  const mistakes = groupBy(st.closed, t => t.mistakes || [], MISTAKES);
+  const lessons = sess.filter(s => has(s.lesson));
+  const name = new Date(first + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const weeks = [];
+  for (let mon = mondayOf(first); mon <= last; mon = addDays(mon, 7)) {
+    const ws = sess.filter(s => s.date >= mon && s.date <= addDays(mon, 6));
+    if (!ws.length) continue;
+    const wst = stats(ws.flatMap(rowsOf));
+    weeks.push({ mon, n: wst.n, netR: wst.netR, sessions: ws.length });
+  }
+  return `
+  <div class="week-nav"><a class="icon-btn" href="#review/month/${addMonths(ym, -1)}" aria-label="Previous month">‹</a>
+    <h2>${name}</h2><a class="icon-btn" href="#review/month/${addMonths(ym, 1)}" aria-label="Next month">›</a>
+    ${sess.length ? `<button class="btn ghost" id="mo-card" type="button" data-ym="${ym}" style="margin-left:auto">Report card</button>` : ''}</div>
+  ${!sess.length ? '<article class="card"><p class="empty" style="margin:0">No session logged this month.</p></article>' : `
+  <section class="stats" aria-label="This month"><div class="stats-sub c4">
+    ${stat('Net result', fmtR(st.netR), cls(st.netR), st.pnl != null ? `<span class="${cls(st.pnl)}">${fmtUsd(st.pnl)}</span>` : '')}
+    ${stat('Trades', String(st.n), '', `${st.wins}W · ${st.losses}L · ${st.be}BE`)}
+    ${stat('Bias right', fmtPct(rd.bias), rd.bias == null ? '' : rd.bias >= .5 ? 'pos' : 'neg', plural(rd.graded.length, 'graded session'))}
+    ${stat('Rules followed', fmtPct(rd.plan), rd.plan == null ? '' : rd.plan >= .9 ? 'pos' : 'neg', 'sessions')}
+  </div></section>
+  <section class="row">
+    <article class="card">
+      <h2 style="margin-bottom:12px">Weeks</h2>
+      <ul class="week-days">${weeks.map(w => `<li><a href="#review/week/${w.mon}"><span class="mono muted">${fmtDate(w.mon).replace(/ \d{4}$/, '')} – ${fmtDate(addDays(w.mon, 4)).replace(/ \d{4}$/, '')}</span>
+        <span class="muted">${plural(w.sessions, 'session')}</span>
+        <span class="mono ${cls(w.netR)}">${w.n ? fmtR(w.netR) + ` <span class="muted">· ${plural(w.n, 'trade')}</span>` : '<span class="muted">no trade</span>'}</span></a></li>`).join('')}</ul>
+    </article>
+    <article class="card">${bars('Mistakes this month', mistakes, 'net R per tag')}</article>
+  </section>
+  ${lessons.length ? `<section class="row"><article class="card">
+    <h2 style="margin-bottom:12px">Lessons</h2>
+    <ul class="plain">${lessons.map(s => `<li><span class="mono muted">${fmtDate(s.date).replace(/ \d{4}$/, '')}</span> <q class="lesson">${esc(s.lesson)}</q></li>`).join('')}</ul>
+  </article></section>` : ''}`}`;
+}
+function bindMonth() {
+  const card = $('#mo-card');
+  if (card) card.addEventListener('click', async () => { card.disabled = true; try { await exportMonthCard(card.dataset.ym); } finally { card.disabled = false; } });
 }
 
 // ── week
