@@ -27,7 +27,7 @@ async function olDelete(id) {
 
 async function olCreate(kind) {
   const now = Date.now(), id = 'ol-' + uid();
-  S.settings.outlooks = { ...(S.settings.outlooks || {}), [id]: { id, kind, created: now, updated: now, notes: '', verdict: null } };
+  S.settings.outlooks = { ...(S.settings.outlooks || {}), [id]: { id, kind, created: now, updated: now, notes: '', actual: '', verdict: null } };
   await saveSettings();
   location.hash = '#outlook/' + id;
 }
@@ -90,8 +90,12 @@ async function viewOutlookEntry(id) {
   <div id="confirm"></div>
   <section class="ol-edit">
     <article class="card">
-      <div class="card-h"><h2><label for="ol-notes">Analysis</label></h2><span class="muted small" id="ol-state" aria-live="polite"></span></div>
-      <textarea id="ol-notes" rows="10" placeholder="The read for the ${o.kind === 'week' ? 'week' : 'month'} ahead"></textarea>
+      <div class="card-h"><h2><label for="ol-notes">Prediction</label></h2><span class="muted small" id="ol-notes-state" aria-live="polite"></span></div>
+      <textarea id="ol-notes" rows="10" placeholder="What you expect for the ${o.kind === 'week' ? 'week' : 'month'} ahead"></textarea>
+    </article>
+    <article class="card">
+      <div class="card-h"><h2><label for="ol-actual">What actually happened</label></h2><span class="muted small" id="ol-actual-state" aria-live="polite"></span></div>
+      <textarea id="ol-actual" rows="10" placeholder="Fill this in once the ${o.kind === 'week' ? 'week' : 'month'} has played out"></textarea>
     </article>
     <article class="card">
       <div class="card-h"><h2>Screenshots</h2><span class="muted small" id="ol-n"></span></div>
@@ -104,18 +108,23 @@ async function viewOutlookEntry(id) {
     </article>
   </section>`;
 
-  const ta = $('#ol-notes'), state = $('#ol-state');
-  ta.value = o.notes || '';
   // autosave: a short pause after typing, and whatever is pending when leaving the page or the tab
-  let timer = null, dirty = false;
-  const flush = async () => {
-    clearTimeout(timer); timer = null;
-    if (!dirty) return;
-    dirty = false;
-    state.textContent = (await olWrite(id, { notes: ta.value })) ? 'Saved' : 'Not saved: this analysis was deleted';
-  };
-  ta.addEventListener('input', () => { dirty = true; state.textContent = 'Saving…'; clearTimeout(timer); timer = setTimeout(flush, 600); });
-  ta.addEventListener('blur', flush);
+  const fields = ['notes', 'actual'].map(key => {
+    const ta = $('#ol-' + key), state = $(`#ol-${key}-state`);
+    ta.value = o[key] || '';
+    let timer = null, dirty = false;
+    const flush = async () => {
+      clearTimeout(timer); timer = null;
+      if (!dirty) return;
+      dirty = false;
+      state.textContent = (await olWrite(id, { [key]: ta.value })) ? 'Saved' : 'Not saved: this analysis was deleted';
+    };
+    ta.addEventListener('input', () => { dirty = true; state.textContent = 'Saving…'; clearTimeout(timer); timer = setTimeout(flush, 600); });
+    ta.addEventListener('blur', flush);
+    return { flush, drop: () => { dirty = false; clearTimeout(timer); } };
+  });
+  // one after the other: each write builds on the entry the previous one saved
+  const flush = async () => { for (const f of fields) await f.flush(); };
   const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
   document.addEventListener('visibilitychange', onHide);
   window.addEventListener('pagehide', flush);
@@ -183,7 +192,7 @@ async function viewOutlookEntry(id) {
     $('#confirm').innerHTML = `<div class="confirm"><span>Delete this ${word} analysis${imgs.length ? ` and its ${plural(imgs.length, 'screenshot')}` : ''}? This can’t be undone.</span><div><button type="button" class="btn ghost" id="c-no">Cancel</button><button type="button" class="btn danger solid" id="c-yes">Delete</button></div></div>`;
     $('#c-no').addEventListener('click', () => { $('#confirm').innerHTML = ''; });
     $('#c-yes').addEventListener('click', async () => {
-      dirty = false; clearTimeout(timer);
+      fields.forEach(f => f.drop());
       await olDelete(id);
       toast('Analysis deleted');
       location.hash = '#outlook';
