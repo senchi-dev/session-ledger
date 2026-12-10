@@ -146,6 +146,15 @@ async function loadAll() {
 }
 const saveSettings = () => DB.put('meta', { k: 'settings', v: S.settings });
 
+// Outlook analyses live in settings.outlooks (id → entry, or { id, deleted, updated } once deleted), never among the
+// sessions, so no statistic sees them and older copies of the app just carry the key along. Newest `updated` wins per entry.
+function mergeOutlooks(a, b) {
+  const out = { ...(a || {}) };
+  for (const [id, o] of Object.entries(b || {})) if (o && (!out[id] || (o.updated || 0) > (out[id].updated || 0))) out[id] = o;
+  return out;
+}
+const outlooksAhead = (mine, theirs) => Object.entries(mine || {}).some(([id, o]) => !(theirs || {})[id] || (o.updated || 0) > (theirs[id].updated || 0));
+
 // ───────────────────────── sessions ─────────────────────────
 // One stored record per trading session: the day's read and review once, and the trades taken in it.
 // Records written before this held one trade or one no-trade day each; toSessions() groups them by day.
@@ -263,14 +272,19 @@ const Cloud = (() => {
     }
     for (const r of await fetchSince('ledger_settings', st.cursor.ledger_settings)) {
       seen.settings = true;
-      if (outbox.settings) continue;
-      S.settings = Object.assign({}, DEFAULT_SETTINGS, r.data);
+      // outlooks merge entry by entry, so neither a pending local change nor an older app that rewrote the row loses one
+      const local = S.settings.outlooks, remote = (r.data || {}).outlooks;
+      if (outbox.settings) S.settings.outlooks = mergeOutlooks(local, remote);
+      else {
+        S.settings = Object.assign({}, DEFAULT_SETTINGS, r.data, { outlooks: mergeOutlooks(local, remote) });
+        if (outlooksAhead(S.settings.outlooks, remote)) { outbox.settings = { op: 'put', ts: Date.now() }; await saveOutbox(); again = true; }
+      }
       await DB.put('meta', { k: 'settings', v: S.settings }, true);
       changed = true;
     }
     if (changed) {
       await reloadAll();
-      if (!/^#\/?(new|edit)/.test(location.hash)) route();   // never redraw over a form being filled in
+      if (!/^#\/?(new|edit|outlook\/)/.test(location.hash)) route();   // never redraw over a form or an analysis being written
     }
     return seen;
   }
@@ -281,6 +295,11 @@ const Cloud = (() => {
       const cut = key.indexOf(':'), store = cut < 0 ? key : key.slice(0, cut), id = key.slice(cut + 1);
       const row = { user_id: user.id, id };
       if (store === 'settings') {
+        const cur = ok(await sb.from('ledger_settings').select('data').eq('user_id', user.id).maybeSingle());
+        if (cur && cur.data && cur.data.outlooks) {   // keep outlooks written by another device since the last pull
+          S.settings.outlooks = mergeOutlooks(S.settings.outlooks, cur.data.outlooks);
+          await DB.put('meta', { k: 'settings', v: S.settings }, true);
+        }
         ok(await sb.from('ledger_settings').upsert({ user_id: user.id, data: S.settings }, { onConflict: 'user_id' }));
       } else if (store === 'trades') {
         const t = item.op === 'del' ? null : await DB.get('trades', id);
@@ -637,7 +656,7 @@ function drawIn(root) {
     const L = p.getTotalLength(), dash = `${L} ${L}`;
     p.animate([{ strokeDasharray: dash, strokeDashoffset: L }, { strokeDasharray: dash, strokeDashoffset: 0 }], { duration: 700, easing: 'cubic-bezier(.22, .61, .36, 1)' });
   });
-  $$('.chart .dd, .chart .dot, .chart .last-v', root).forEach(x => x.animate && x.animate([{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1 }], { duration: 900, easing: 'ease-out' }));
+  $$('.chart .area, .chart .dot, .chart .last-v', root).forEach(x => x.animate && x.animate([{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1 }], { duration: 900, easing: 'ease-out' }));
 }
 
 function filterBar() {
@@ -1029,8 +1048,6 @@ function drawEquity(el, eq) {
   const w = Math.max(280, el.clientWidth), h = el.clientHeight || 280, narrow = w < 520;
   const pl = narrow ? 38 : 46, pr = narrow ? 62 : 68, pt = 18, pb = 26;   // right room for the last-value label
   const series = [0, ...eq.map(p => p.cum)];   // point 0 = before the first trade
-  let pk = 0;
-  const peaks = series.map(v => (pk = Math.max(pk, v)));
   let mn = Math.min(...series), mx = Math.max(...series);
   if (mx - mn < 1) { mx += .5; mn -= .5; }
   const padV = (mx - mn) * .08; mn -= padV; mx += padV;
@@ -1045,15 +1062,19 @@ function drawEquity(el, eq) {
     grid += `<line class="${Math.abs(v) < 1e-9 ? 'zero' : 'grid'}" x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}"/><text class="ax" x="${pl - 8}" y="${+y + 3.5}" text-anchor="end">${(v > 0 ? '+' : '') + (+v.toFixed(2))}R</text>`;
   }
   const line = series.map((v, i) => `${i ? 'L' : 'M'}${f(X(i))},${f(Y(v))}`).join('');
-  const dd = `M${peaks.map((v, i) => `${f(X(i))},${f(Y(v))}`).join('L')}L${series.map((v, i) => `${f(X(i))},${f(Y(v))}`).reverse().join('L')}Z`;   // between the running peak and the curve
+  const zy = f(Y(0));
+  const area = `${line}L${f(X(N))},${zy}L${f(X(0))},${zy}Z`;   // between the curve and zero, split by two clips: green above, red below
   const T = S.settings.testTarget, last = series[N];
   const test = T && N >= T ? `<line class="test" x1="${f(X(T))}" x2="${f(X(T))}" y1="${pt}" y2="${h - pb}"/><text class="ax test-l" x="${f(X(T) + 5)}" y="${pt + 8}">${T}-trade test</text>` : '';
   el.tabIndex = 0;
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', `Equity curve: ${fmtR(last)} over ${plural(N, 'trade')}. Arrow keys step through trades.`);
   el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">
+    <clipPath id="eq-up"><rect x="0" y="0" width="${w}" height="${zy}"/></clipPath>
+    <clipPath id="eq-down"><rect x="0" y="${zy}" width="${w}" height="${f(h - Y(0))}"/></clipPath>
+    <path class="area up" d="${area}" clip-path="url(#eq-up)"/>
+    <path class="area down" d="${area}" clip-path="url(#eq-down)"/>
     ${grid}
-    <path class="dd" d="${dd}"/>
     ${test}
     <path class="line" d="${line}" data-draw/>
     <circle class="dot" cx="${f(X(N))}" cy="${f(Y(last))}" r="3.5"/>
@@ -2113,6 +2134,9 @@ async function viewSettings() {
   et.addEventListener('input', () => { eb.disabled = et.value.trim() !== 'ERASE'; });
   eb.addEventListener('click', async () => {
     await DB.clear('trades'); await DB.clear('images');
+    const now = Date.now();
+    S.settings.outlooks = Object.fromEntries(Object.keys(S.settings.outlooks || {}).map(id => [id, { id, deleted: true, updated: now }]));
+    await saveSettings();
     S.sessions = []; rebuild();
     toast('Everything erased');
     location.hash = '#dashboard';
@@ -2184,8 +2208,17 @@ async function importJSON(file) {
       const blob = await (await fetch(i.data)).blob();
       await DB.put('images', { id: i.id, tradeId: i.tradeId, label: i.label, created: i.created, blob });
     }
+    // outlook analyses come back like sessions do: one deleted here since the backup is restored, a newer local edit is kept
+    const ol = Object.values(((p.settings || {}).outlooks) || {}).filter(o => o && o.id && !o.deleted);
+    if (ol.length) {
+      const mine = { ...(S.settings.outlooks || {}) };
+      for (const o of ol) { const m = mine[o.id]; if (!m || m.deleted) mine[o.id] = { ...o, updated: Date.now() }; else if ((o.updated || 0) > (m.updated || 0)) mine[o.id] = o; }
+      S.settings.outlooks = mine;
+      await saveSettings();
+    }
+    const nOl = ol.length;
     await reloadAll();
-    toast(`Imported ${plural(p.trades.length, 'entry')}`);
+    toast(`Imported ${plural(p.trades.length, 'entry')}${nOl ? ` and ${nOl} ${nOl === 1 ? 'analysis' : 'analyses'}` : ''}`);
     viewSettings();
   } catch (e) {
     console.error(e);
@@ -2253,6 +2286,27 @@ function sampleData() {
   return out;
 }
 
+// ───────────────────────── since the first trade ─────────────────────────
+// a running clock from the moment the first real trade was logged. Sample entries only count in the demo sandbox.
+function firstLogged() {
+  const ts = S.sessions.filter(s => (DEMO || !s.sample) && (s.trades || []).length && s.created).map(s => s.created);
+  return ts.length ? Math.min(...ts) : null;
+}
+function renderSince() {
+  const el = $('#since');
+  if (!el) return;
+  const from = firstLogged();
+  if (!from) { el.hidden = true; el.innerHTML = ''; return; }
+  if (el.dataset.from !== String(from) || !el.firstChild) {
+    el.dataset.from = from;
+    el.innerHTML = `<div class="since-in"><span class="since-l">Trading seriously for</span><span class="since-t" role="timer" aria-live="off"></span><span class="since-d">since ${new Date(from).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>`;
+  }
+  const s = Math.max(0, Math.floor((Date.now() - from) / 1000)), d = Math.floor(s / 86400);
+  $('.since-t', el).innerHTML = `<b>${d}</b><i>d</i> <b>${pad2(Math.floor(s / 3600) % 24)}</b><i>h</i> <b>${pad2(Math.floor(s / 60) % 60)}</b><i>m</i> <b>${pad2(s % 60)}</b><i>s</i>`;
+  el.hidden = false;
+}
+setInterval(() => { if (typeof S !== 'undefined' && S.sessions && S.settings) renderSince(); }, 1000);
+
 // ───────────────────────── ticker ─────────────────────────
 // a quiet line at the very top: today in the dashboard's scope, then the never-do list. Decorative loop copy is aria-hidden.
 function renderTicker() {
@@ -2309,11 +2363,13 @@ async function route() {
   else if (view === 'trade') await viewDetail(id);
   else if (view === 'settings') await viewSettings();
   else if (view === 'playbook') viewPlaybook();
+  else if (view === 'outlook') await (id ? viewOutlookEntry(id) : viewOutlook());
   else if (view === 'import') viewImport();
   else if (view === 'review') viewReview(id === 'checkpoint' || id === 'month' ? id : 'week', location.hash.split('/')[2]);
   else viewDashboard();
   window.scrollTo(0, 0);
   renderTicker();
+  renderSince();
   enterView();
 }
 
