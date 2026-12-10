@@ -1,8 +1,8 @@
-/* Session Ledger · Outlook: weekly and monthly analyses, written ahead and marked right or wrong afterwards.
+/* Session Ledger · Outlook: daily, weekly and monthly analyses, written ahead and marked right or wrong afterwards.
    Entries are kept in S.settings.outlooks (see mergeOutlooks in app.js), screenshots in the images store under the entry id. */
 'use strict';
 
-const OL_KIND = { week: ['Weekly outlook', 'weekly'], month: ['Monthly outlook', 'monthly'] };
+const OL_KIND = { day: ['Daily outlook', 'daily', 'day'], week: ['Weekly outlook', 'weekly', 'week'], month: ['Monthly outlook', 'monthly', 'month'] };
 const OL_VERDICT = { right: 'Right', wrong: 'Wrong' };
 const olAll = () => Object.values(S.settings.outlooks || {}).filter(o => o && !o.deleted && OL_KIND[o.kind]);
 const olGet = id => { const o = (S.settings.outlooks || {})[id]; return o && !o.deleted ? o : null; };
@@ -57,8 +57,8 @@ async function viewOutlook() {
     </article>`;
   };
   app.innerHTML = `
-  <header class="page-head"><div><h1>Outlook</h1><p class="sub">Write the read before the week or month plays out, then mark whether it was right.</p></div></header>
-  <section class="row even ol-secs">${section('week')}${section('month')}</section>`;
+  <header class="page-head"><div><h1>Outlook</h1><p class="sub">Write the read before the day, week or month plays out, then mark whether it was right.</p></div></header>
+  <section class="row three ol-secs">${Object.keys(OL_KIND).map(section).join('')}</section>`;
 
   $$('[data-new]').forEach(b => b.addEventListener('click', () => { b.disabled = true; olCreate(b.dataset.new); }));
   $$('[data-del]').forEach(b => b.addEventListener('click', async () => {
@@ -78,7 +78,7 @@ async function viewOutlookEntry(id) {
   const at = location.hash;
   const o = olGet(id);
   if (!o || !OL_KIND[o.kind]) { app.innerHTML = '<p class="empty">This analysis doesn’t exist anymore. <a class="link" href="#outlook">Back to Outlook</a></p>'; return; }
-  const [title, word] = OL_KIND[o.kind];
+  const [title, word, period] = OL_KIND[o.kind];
   let imgs = (await olShots(id)).map(im => ({ ...im, url: trackUrl(im.blob) }));
   if (location.hash !== at) return;
 
@@ -91,11 +91,11 @@ async function viewOutlookEntry(id) {
   <section class="ol-edit">
     <article class="card">
       <div class="card-h"><h2><label for="ol-notes">Prediction</label></h2><span class="muted small" id="ol-notes-state" aria-live="polite"></span></div>
-      <textarea id="ol-notes" rows="10" placeholder="What you expect for the ${o.kind === 'week' ? 'week' : 'month'} ahead"></textarea>
+      <textarea id="ol-notes" rows="10" placeholder="What you expect for the ${period} ahead"></textarea>
     </article>
     <article class="card">
       <div class="card-h"><h2><label for="ol-actual">What actually happened</label></h2><span class="muted small" id="ol-actual-state" aria-live="polite"></span></div>
-      <textarea id="ol-actual" rows="10" placeholder="Fill this in once the ${o.kind === 'week' ? 'week' : 'month'} has played out"></textarea>
+      <textarea id="ol-actual" rows="10" placeholder="Fill this in once the ${period} has played out"></textarea>
     </article>
     <article class="card">
       <div class="card-h"><h2>Screenshots</h2><span class="muted small" id="ol-n"></span></div>
@@ -103,7 +103,7 @@ async function viewOutlookEntry(id) {
       <div class="thumbs" id="thumbs"></div>
     </article>
     <article class="card ol-verdict">
-      <div><h2>Was the analysis right?</h2><p class="small muted">Mark it once the ${word === 'weekly' ? 'week' : 'month'} has played out. Click the marked answer again to clear it.</p></div>
+      <div><h2>Was the analysis right?</h2><p class="small muted">Mark it once the ${period} has played out. Click the marked answer again to clear it.</p></div>
       <div class="seg ol-v" role="group" aria-label="Verdict">${Object.entries(OL_VERDICT).map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${o.verdict === k}">${l}</button>`).join('')}</div>
     </article>
   </section>`;

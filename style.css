@@ -771,20 +771,21 @@ button.hm-c:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px
 .since-t i { font-style: normal; font-size: 12px; color: var(--muted); margin: 0 6px 0 1px; }
 
 /* outlook: weekly and monthly analyses */
-.ol-secs .card-h { margin-bottom: 10px; }
+.ol-secs { align-items: start; }
+.ol-secs .card-h { margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
 .ol-secs h2 { font-family: var(--display); font-size: 17px; font-weight: 600; letter-spacing: -.015em; color: var(--ink); }
 .ol-list { list-style: none; margin: 0; padding: 0; }
 .ol-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; border-top: 1px solid var(--rule); }
 .ol-list li:first-child { border-top: 0; }
-.ol-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; text-decoration: none; min-width: 0; }
+.ol-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 0; text-decoration: none; min-width: 0; }
 .ol-row:hover .ol-date { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-2); }
-.ol-th { display: block; width: 72px; aspect-ratio: 16 / 10; border-radius: var(--r-sm); border: 1px solid var(--rule); background: var(--surface-2); overflow: hidden; }
+.ol-th { display: block; width: 56px; aspect-ratio: 16 / 10; border-radius: var(--r-sm); border: 1px solid var(--rule); background: var(--surface-2); overflow: hidden; }
 .ol-th img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ol-main { display: grid; gap: 2px; min-width: 0; }
 .ol-date { font-weight: 500; font-size: 14px; font-variant-numeric: tabular-nums; }
 .ol-line { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-line.muted { color: var(--muted); }
-.ol-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ol-meta { grid-column: 2; display: flex; align-items: center; gap: 8px; }
 .ol-pending { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .ol-confirm .confirm { margin: 0 0 10px; }
 .ol-edit { display: grid; gap: 14px; }
@@ -800,6 +801,5 @@ button.hm-c:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px
   .ol-row { grid-template-columns: 56px minmax(0, 1fr); gap: 10px; }
   .ol-th { width: 56px; }
   .ol-meta { grid-column: 2; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
-  .ol-secs .card-h { flex-wrap: wrap; }
 }
 @media (max-width: 420px) { .nav a { flex: 1 1 auto; font-size: 12.5px; padding: 7px 2px; } .nav a[aria-current="page"] { padding: 6px 1px; } }   /* six tabs on a phone: widths follow the words */
