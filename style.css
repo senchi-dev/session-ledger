@@ -803,3 +803,17 @@ button.hm-c:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px
   .ol-meta { grid-column: 2; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
 }
 @media (max-width: 420px) { .nav a { flex: 1 1 auto; font-size: 12.5px; padding: 7px 2px; } .nav a[aria-current="page"] { padding: 6px 1px; } }   /* six tabs on a phone: widths follow the words */
+
+/* ---------- trade card ---------- */
+.trade-h-r { display: flex; align-items: center; gap: 14px; }
+dialog.tc { border: 1px solid var(--rule); border-radius: 12px; padding: 0; background: var(--surface); color: var(--ink); width: min(920px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+dialog.tc[open] { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+dialog.tc::backdrop { background: rgba(8, 8, 8, .7); }
+.tc-view { padding: 18px; display: grid; place-items: center; background: var(--surface-2); }
+.tc-view canvas { display: block; width: 100%; max-width: 480px; max-height: calc(100dvh - 64px); object-fit: contain; border-radius: 6px; }
+.tc-side { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.tc-fld { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--muted); }
+.tc-fld select, .tc-fld textarea { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--ground); border: 1px solid var(--rule); border-radius: var(--r-ctl); padding: 8px; resize: vertical; }
+.tc-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.tc-go { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+@media (max-width: 720px) { dialog.tc[open] { grid-template-columns: minmax(0, 1fr); } .tc-view canvas { max-width: 360px; } }

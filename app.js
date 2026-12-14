@@ -1306,6 +1306,7 @@ async function viewDetail(id) {
   </section>`;
 
   $$('[data-shot]').forEach(b => b.addEventListener('click', () => openLightbox(shots, Number(b.dataset.shot), b)));
+  $$('[data-card]').forEach(b => b.addEventListener('click', () => openTradeCard(views[Number(b.dataset.card)], imgs, b)));
   $('#del').addEventListener('click', () => {
     $('#confirm').innerHTML = `<div class="confirm"><span>Delete this session${views.length ? `, its ${plural(views.length, 'trade')}` : ''}${shots.length ? ` and its ${plural(shots.length, 'screenshot')}` : ''}? This can’t be undone.</span><div><button type="button" class="btn ghost" id="c-no">Cancel</button><button type="button" class="btn danger solid" id="c-yes">Delete</button></div></div>`;
     $('#c-no').addEventListener('click', () => { $('#confirm').innerHTML = ''; });
@@ -1336,7 +1337,7 @@ function tradeBlock(t, i) {
   const again = t.takeAgain ? tag(t.takeAgain === 'yes' ? 'Would take it again' : 'Would not take it again', t.takeAgain === 'yes' ? 'good' : 'bad') : '';
   return `<article class="card span3 trade-d" id="t-${t.id}">
     <div class="card-h"><h2>Trade ${i + 1} · ${esc(t.instrument || '')} · <span class="${t.dir === 'short' ? 'neg' : 'pos'}">${t.dir === 'short' ? 'Short' : 'Long'}</span><span class="muted">${t.time ? ' · ' + esc(t.time) + ' ET' : ''}${t.entryTf ? ' · ' + esc(t.entryTf) : ''}</span></h2>
-      <span class="trade-r mono ${cls(r)}">${r == null ? '<span class="muted">open</span>' : fmtR(r)} <span class="small">${fmtUsd(p)}</span></span></div>
+      <span class="trade-h-r"><span class="trade-r mono ${cls(r)}">${r == null ? '<span class="muted">open</span>' : fmtR(r)} <span class="small">${fmtUsd(p)}</span></span><button type="button" class="btn small" data-card="${i}">Trade card</button></span></div>
     <div class="trade-grid">
       <div>
         <dl class="kv">
