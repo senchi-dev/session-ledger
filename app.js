@@ -1635,7 +1635,13 @@ async function viewForm(id) {
     const word = o === 'loss' ? 'loss' : 'win', key = reviewKey(v);
     el.innerHTML = `<p class="sub-h">Review · ${o === 'be' ? 'breakeven, reviewed as a win' : word}</p>
       <div class="fld"><span>Is this a trade you would take again without knowing the outcome was a ${word}?</span>${tseg('takeAgain', [['yes', 'Yes'], ['no', 'No']], t.takeAgain || '', 'pn')}</div>
-      ${key ? `<div class="q-list" style="margin-top:12px">${Q[key].map((q, k) => `<label>${esc(q)}<textarea rows="2" data-tq="${k}">${esc(t.review[q] || '')}</textarea></label>`).join('')}</div>` : ''}`;
+      ${key ? `<div class="q-list" style="margin-top:12px">${Q[key].map((q, k) => `<label>${esc(q)}<textarea rows="2" data-tq="${k}">${esc(t.review[q] || '')}</textarea></label>`).join('')}</div>` : ''}
+      ${leftoverHTML(t, key)}`;
+  };
+  // answers typed under another set of questions (before "take again?" or the P&L changed) stay saved, so show them
+  const leftoverHTML = (t, key) => {
+    const old = Object.keys(t.review).filter(q => t.review[q] && !(key && Q[key].includes(q)));
+    return old.length ? `<div class="q-list" style="margin-top:12px"><p class="small muted" style="margin:0">Earlier answers still saved on this trade. Empty a box to delete it.</p>${old.map(q => `<label>${esc(q)}<textarea rows="2" data-told="${esc(q)}">${esc(t.review[q])}</textarea></label>`).join('')}</div>` : '';
   };
   const updateTrade = i => {
     const c = card(i), t = d.trades[i], v = asTrade(d, t);
@@ -1667,6 +1673,7 @@ async function viewForm(id) {
     const i = +c.dataset.ti, t = d.trades[i], el = e.target;
     if (el.dataset.t) t[el.dataset.t] = el.value;
     else if (el.dataset.x) t.exits[+el.closest('.line').dataset.xi][el.dataset.x] = el.value;
+    else if (el.dataset.told) { if (el.value) t.review[el.dataset.told] = el.value; else delete t.review[el.dataset.told]; return; }
     else if (el.dataset.tq) { const key = reviewKey(asTrade(d, t)); if (key) t.review[Q[key][+el.dataset.tq]] = el.value; return; }
     updateTrade(i); refresh();
   });
