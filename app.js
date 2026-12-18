@@ -431,7 +431,7 @@ function roomR(t) {
 
 const rUnitUsd = t => { const st = S.settings || {}, a = num(st.accountSize), pct = num(st.riskPct) ?? 1; return t && t.acct === 'live' && a && pct ? a * pct / 100 : null; };
 function tradeR(t) {
-  if (!t || t.kind !== 'trade' || t.skip) return null;   // skip = opened by mistake: left out of every statistic
+  if (!t || t.kind !== 'trade') return null;
   const o = num(t.rOverride);
   if (o != null) return o;
   // live account: 1R = riskPct % of the account size (1% of $10,000 = $100), measured on the broker P&L
@@ -465,7 +465,7 @@ function pnlExit(t) {
 }
 const shownExit = t => exitRows(t).length ? exitsAvg(t).toFixed(2) : has(t.exit) ? t.exit : pnlExit(t) != null ? pnlExit(t).toFixed(2) : '';
 function tradePnl(t) {
-  if (!t || t.kind !== 'trade' || t.skip) return null;
+  if (!t || t.kind !== 'trade') return null;
   const p = num(t.pnl);
   if (p != null) return p;
   const r = tradeR(t), k = num(t.riskUsd);
@@ -487,15 +487,20 @@ function timeBucket(t) {
 }
 
 function stats(list) {
-  const closed = list.filter(t => t.kind === 'trade' && tradeR(t) != null).sort(byTime);
+  // account = every closed trade (the equity curve and the net result tie to the broker balance);
+  // closed = without the trades flagged "opened by mistake", which feed every other statistic
+  const account = list.filter(t => t.kind === 'trade' && tradeR(t) != null).sort(byTime);
+  const closed = account.filter(t => !t.skip);
   const rs = closed.map(tradeR);
   const n = rs.length;
   const wins = rs.filter(r => r > 0.1), losses = rs.filter(r => r < -0.1);
-  const netR = rs.reduce((a, b) => a + b, 0);
+  const statR = rs.reduce((a, b) => a + b, 0);
+  const ars = account.map(tradeR);
+  const netR = ars.reduce((a, b) => a + b, 0);
   const gw = wins.reduce((a, b) => a + b, 0), gl = -losses.reduce((a, b) => a + b, 0);
-  const pnls = closed.map(tradePnl).filter(v => v != null);
+  const pnls = account.map(tradePnl).filter(v => v != null);
   let cum = 0, peak = 0, maxDD = 0;
-  const eq = closed.map((t, i) => { cum += rs[i]; peak = Math.max(peak, cum); maxDD = Math.max(maxDD, peak - cum); return { t, r: rs[i], cum }; });
+  const eq = account.map((t, i) => { cum += ars[i]; peak = Math.max(peak, cum); maxDD = Math.max(maxDD, peak - cum); return { t, r: ars[i], cum }; });
   const rated = closed.filter(t => t.followed === true || t.followed === false);
   let streak = null;
   for (let i = n - 1; i >= 0; i--) {
@@ -508,7 +513,7 @@ function stats(list) {
   return {
     n, closed, netR, maxDD, eq, streak,
     wins: wins.length, losses: losses.length, be: n - wins.length - losses.length,
-    winRate: n ? wins.length / n : null, exp: n ? netR / n : null,
+    winRate: n ? wins.length / n : null, exp: n ? statR / n : null, statR,
     avgWin: wins.length ? gw / wins.length : null, avgLoss: losses.length ? -gl / losses.length : null,
     pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null,
     pnl: pnls.length ? pnls.reduce((a, b) => a + b, 0) : null,
@@ -728,7 +733,7 @@ function viewDashboard() {
   </section>
 
   <section class="ed-block reveal" aria-labelledby="eq-h">
-    ${edHead('01', 'Equity', 'eq-h', `${plural(st.n, 'trade')}${st.eq.length ? ' · ' + fmtDate(st.eq[0].t.date) + ' – ' + fmtDate(st.eq[st.eq.length - 1].t.date) : ''} · ${scopeLabel()}`)}
+    ${edHead('01', 'Equity', 'eq-h', `${plural(st.eq.length, 'trade')}${st.eq.length ? ' · ' + fmtDate(st.eq[0].t.date) + ' – ' + fmtDate(st.eq[st.eq.length - 1].t.date) : ''} · ${scopeLabel()}`)}
     <div class="eq-top"><div class="eq-big mono ${cls(st.netR)}" data-count>${st.n ? fmtR(st.netR) : '—'}</div><p class="eq-sub">cumulative R${st.maxDD ? ` · <span class="neg">−${st.maxDD.toFixed(2)}R</span> max drawdown` : ''}</p></div>
     <div class="chart eq-chart" id="eq"></div>
   </section>
@@ -1210,7 +1215,7 @@ function tradeTable(list) {
     <td>${t.skip ? tag('by mistake', 'bad') : t.followed === true ? tag('valid', 'good') : t.followed === false ? tag('invalid', 'bad') : '<span class="muted">—</span>'}</td>
     <td class="r mono muted">${shots}</td>
     <td class="r mono ${cls(p)}">${fmtUsd(p)}</td>
-    <td class="r mono res ${cls(r)}">${t.skip ? '<span class="muted">not counted</span>' : r == null ? '<span class="muted">open</span>' : fmtR(r)}</td></tr>`;
+    <td class="r mono res ${cls(r)}">${r == null ? '<span class="muted">open</span>' : fmtR(r)}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
@@ -1235,7 +1240,7 @@ function tradeGallery(list) {
     const tags = [tag(ACCTS[t.acct] || '—'), t.profile ? tag(profLabel(t.profile)) : '',
       nt ? (t.missed ? tag('missed trade', 'bad') : tag('good pass', 'good')) : t.followed === true ? tag('valid', 'good') : t.followed === false ? tag('invalid', 'bad') : ''].join('');
     const what = nt ? 'No-trade day' : `${esc(t.instrument || '—')} · <span class="side ${t.dir === 'short' ? 'short' : 'long'}">${t.dir === 'short' ? 'Short' : 'Long'}</span>`;
-    const res = nt ? 'pass' : t.skip ? 'ignored' : r == null ? 'open' : fmtR(r);
+    const res = nt ? 'pass' : r == null ? 'open' : fmtR(r);
     return `<li class="g-item">
       <a class="g-card" href="#trade/${t.id}" aria-label="${esc(`${fmtDate(t.date)} · ${nt ? 'No-trade day' : (t.instrument || '') + ' ' + (t.dir === 'short' ? 'short' : 'long')} · ${res}`)}">
         <span class="g-media${n ? ' loading' : ''}"${n ? ` data-sid="${t.id}"` : ''}>${n ? '' : '<span class="g-ph">No screenshot</span>'}</span>
@@ -1337,7 +1342,7 @@ function tradeBlock(t, i) {
   const again = t.takeAgain ? tag(t.takeAgain === 'yes' ? 'Would take it again' : 'Would not take it again', t.takeAgain === 'yes' ? 'good' : 'bad') : '';
   return `<article class="card span3 trade-d" id="t-${t.id}">
     <div class="card-h"><h2>Trade ${i + 1} · ${esc(t.instrument || '')} · <span class="${t.dir === 'short' ? 'neg' : 'pos'}">${t.dir === 'short' ? 'Short' : 'Long'}</span><span class="muted">${t.time ? ' · ' + esc(t.time) + ' ET' : ''}${t.entryTf ? ' · ' + esc(t.entryTf) : ''}</span></h2>
-      <span class="trade-h-r"><span class="trade-r mono ${cls(r)}">${t.skip ? '<span class="muted">not counted</span>' : r == null ? '<span class="muted">open</span>' : fmtR(r)} <span class="small">${fmtUsd(p)}</span></span><button type="button" class="btn small" data-card="${i}">Trade card</button></span></div>
+      <span class="trade-h-r"><span class="trade-r mono ${cls(r)}">${r == null ? '<span class="muted">open</span>' : fmtR(r)} <span class="small">${fmtUsd(p)}</span></span><button type="button" class="btn small" data-card="${i}">Trade card</button></span></div>
     <div class="trade-grid">
       <div>
         <dl class="kv">
@@ -1591,7 +1596,7 @@ async function viewForm(id) {
   const tradeCard = (t, i) => {
     const insts = [...new Set([...st.instruments.map(x => x.name), t.instrument].filter(Boolean))];
     return `<div class="trade${t.skip ? ' skipped' : ''}" data-ti="${i}">
-      <div class="trade-h"><h3>Trade ${i + 1}</h3><span class="trade-sum mono" data-sum></span><button type="button" class="btn small" data-skip aria-pressed="${t.skip ? 'true' : 'false'}" title="Opened by mistake and closed right after: left out of every statistic">${t.skip ? 'Opened by mistake · not counted' : 'Opened by mistake'}</button><button type="button" class="icon-btn" data-rm-trade aria-label="Remove trade ${i + 1}">×</button></div>
+      <div class="trade-h"><h3>Trade ${i + 1}</h3><span class="trade-sum mono" data-sum></span><button type="button" class="btn small" data-skip aria-pressed="${t.skip ? 'true' : 'false'}" title="Opened by mistake and closed right after: counts on the equity curve and the net result, left out of every other statistic">${t.skip ? 'Opened by mistake · not in statistics' : 'Opened by mistake'}</button><button type="button" class="icon-btn" data-rm-trade aria-label="Remove trade ${i + 1}">×</button></div>
       <div class="fgrid">
         <label class="fld"><span>Instrument</span><select data-t="instrument">${insts.map(x => `<option ${x === t.instrument ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
         <div class="fld"><span>Direction</span>${tseg('dir', [['long', 'Long'], ['short', 'Short']], t.dir, 'pn')}</div>
@@ -1647,7 +1652,7 @@ async function viewForm(id) {
     const c = card(i), t = d.trades[i], v = asTrade(d, t);
     const e = num(t.entry), s = num(t.stop), pts = e != null && s != null ? Math.abs(e - s) : null, r = tradeR(v), room = roomR(v), lots = suggestedLots(v);
     $('[data-sum]', c).innerHTML = [pts != null ? pts.toFixed(1) + ' pts' : '', sizeOf(v) != null ? sizeOf(v) + ' lots' : '', room != null ? `room ${room.toFixed(1)}R` : '',
-      t.skip ? '<b class="muted">not counted</b>' : r != null ? `<b class="${cls(r)}">${fmtR(r)}</b>` : ''].filter(Boolean).join(' · ');
+      r != null ? `<b class="${cls(r)}">${fmtR(r)}</b>` : '', t.skip ? '<span class="muted">not in statistics</span>' : ''].filter(Boolean).join(' · ');
     $('[data-t="size"]', c).placeholder = lots != null ? lots.toFixed(2) + ' (calculated)' : '';
     const risk = num(t.riskUsd);
     $('[data-hint="riskUsd"]', c).textContent = risk != null && st.accountSize ? `${(risk / st.accountSize * 100).toFixed(2)}% of $${Number(st.accountSize).toLocaleString('en-US')}` : '';
@@ -1688,7 +1693,7 @@ async function viewForm(id) {
       t.skip = !t.skip;
       if (!t.skip) delete t.skip;
       b.setAttribute('aria-pressed', String(!!t.skip));
-      b.textContent = t.skip ? 'Opened by mistake · not counted' : 'Opened by mistake';
+      b.textContent = t.skip ? 'Opened by mistake · not in statistics' : 'Opened by mistake';
       c.classList.toggle('skipped', !!t.skip);
       updateTrade(i); refresh(); return;
     }
