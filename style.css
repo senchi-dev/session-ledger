@@ -817,3 +817,7 @@ dialog.tc::backdrop { background: rgba(8, 8, 8, .7); }
 .tc-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .tc-go { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
 @media (max-width: 720px) { dialog.tc[open] { grid-template-columns: minmax(0, 1fr); } .tc-view canvas { max-width: 360px; } }
+
+/* a trade opened by mistake: shown, but left out of every statistic */
+.trade.skipped > .fgrid, .trade.skipped > .fld, .trade.skipped > div:not(.trade-h) { opacity: .45; }
+.trade-h [data-skip][aria-pressed="true"] { background: var(--ink, #0A0A0A); color: var(--bg, #DBDBDB); }

@@ -158,7 +158,7 @@ const outlooksAhead = (mine, theirs) => Object.entries(mine || {}).some(([id, o]
 // ───────────────────────── sessions ─────────────────────────
 // One stored record per trading session: the day's read and review once, and the trades taken in it.
 // Records written before this held one trade or one no-trade day each; toSessions() groups them by day.
-const TRADE_KEYS = ['time', 'instrument', 'dir', 'entryTf', 'entry', 'stop', 'target', 'exit', 'size', 'riskUsd', 'pnl', 'rOverride', 'exits', 'stopMgmt', 'mistakes', 'takeAgain', 'review', 'checks', 'emotion', 'followed', 'broke', 'ledPair', 'readDir'];
+const TRADE_KEYS = ['time', 'instrument', 'dir', 'entryTf', 'entry', 'stop', 'target', 'exit', 'size', 'riskUsd', 'pnl', 'rOverride', 'exits', 'stopMgmt', 'mistakes', 'takeAgain', 'review', 'checks', 'emotion', 'followed', 'broke', 'ledPair', 'readDir', 'skip'];
 const DAY_KEYS = ['prevType', 'prevSide', 'prevDir', 'prevClose', 'bias', 'conf', 'profile', 'smt', 'inval', 'draw', 'planEntry', 'planStop', 'planPartial', 'planTarget',
   'actual', 'biasOk', 'drawHit', 'failSign', 'failTime', 'followed', 'lesson', 'reasons', 'missed', 'took', 'invalidated', 'invalWhy', 'noDraw', 'unfolded'];
 function toSessions(records) {
@@ -431,7 +431,7 @@ function roomR(t) {
 
 const rUnitUsd = t => { const st = S.settings || {}, a = num(st.accountSize), pct = num(st.riskPct) ?? 1; return t && t.acct === 'live' && a && pct ? a * pct / 100 : null; };
 function tradeR(t) {
-  if (!t || t.kind !== 'trade') return null;
+  if (!t || t.kind !== 'trade' || t.skip) return null;   // skip = opened by mistake: left out of every statistic
   const o = num(t.rOverride);
   if (o != null) return o;
   // live account: 1R = riskPct % of the account size (1% of $10,000 = $100), measured on the broker P&L
@@ -465,7 +465,7 @@ function pnlExit(t) {
 }
 const shownExit = t => exitRows(t).length ? exitsAvg(t).toFixed(2) : has(t.exit) ? t.exit : pnlExit(t) != null ? pnlExit(t).toFixed(2) : '';
 function tradePnl(t) {
-  if (!t || t.kind !== 'trade') return null;
+  if (!t || t.kind !== 'trade' || t.skip) return null;
   const p = num(t.pnl);
   if (p != null) return p;
   const r = tradeR(t), k = num(t.riskUsd);
@@ -768,7 +768,7 @@ function viewDashboard() {
   </section>
 
   <section class="row three">
-    <article class="card">${bars('Traded the pair that led the move', groupBy(st.closed, t => t.ledPair === 'yes' ? 'Led' : t.ledPair === 'no' ? 'Did not lead' : null, ['Led', 'Did not lead']))}</article>
+    <article class="card">${bars('Traded the pair showing strength at entry', groupBy(st.closed, t => t.ledPair === 'yes' ? 'Stronger' : t.ledPair === 'no' ? 'Not stronger' : null, ['Stronger', 'Not stronger']))}</article>
     <article class="card">${bars('Which rule broke', groupBy(st.closed, t => t.broke || [], RULE_BREAKS), 'net R per rule')}</article>
     <article class="card">${bars('By session of the entry', groupBy(st.closed, entryLevel, LEVELS), 'level 1 = NY after 9:30')}</article>
   </section>
@@ -1207,10 +1207,10 @@ function tradeTable(list) {
     <td>${tag(ACCTS[t.acct] || '—')}</td><td>${esc(t.instrument || '—')}</td>
     <td><span class="side ${t.dir === 'short' ? 'short' : 'long'}">${t.dir === 'short' ? 'Short' : 'Long'}</span></td>
     <td>${readCell(t)}</td>
-    <td>${t.followed === true ? tag('valid', 'good') : t.followed === false ? tag('invalid', 'bad') : '<span class="muted">—</span>'}</td>
+    <td>${t.skip ? tag('by mistake', 'bad') : t.followed === true ? tag('valid', 'good') : t.followed === false ? tag('invalid', 'bad') : '<span class="muted">—</span>'}</td>
     <td class="r mono muted">${shots}</td>
     <td class="r mono ${cls(p)}">${fmtUsd(p)}</td>
-    <td class="r mono res ${cls(r)}">${r == null ? '<span class="muted">open</span>' : fmtR(r)}</td></tr>`;
+    <td class="r mono res ${cls(r)}">${t.skip ? '<span class="muted">not counted</span>' : r == null ? '<span class="muted">open</span>' : fmtR(r)}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
@@ -1235,7 +1235,7 @@ function tradeGallery(list) {
     const tags = [tag(ACCTS[t.acct] || '—'), t.profile ? tag(profLabel(t.profile)) : '',
       nt ? (t.missed ? tag('missed trade', 'bad') : tag('good pass', 'good')) : t.followed === true ? tag('valid', 'good') : t.followed === false ? tag('invalid', 'bad') : ''].join('');
     const what = nt ? 'No-trade day' : `${esc(t.instrument || '—')} · <span class="side ${t.dir === 'short' ? 'short' : 'long'}">${t.dir === 'short' ? 'Short' : 'Long'}</span>`;
-    const res = nt ? 'pass' : r == null ? 'open' : fmtR(r);
+    const res = nt ? 'pass' : t.skip ? 'ignored' : r == null ? 'open' : fmtR(r);
     return `<li class="g-item">
       <a class="g-card" href="#trade/${t.id}" aria-label="${esc(`${fmtDate(t.date)} · ${nt ? 'No-trade day' : (t.instrument || '') + ' ' + (t.dir === 'short' ? 'short' : 'long')} · ${res}`)}">
         <span class="g-media${n ? ' loading' : ''}"${n ? ` data-sid="${t.id}"` : ''}>${n ? '' : '<span class="g-ph">No screenshot</span>'}</span>
@@ -1337,7 +1337,7 @@ function tradeBlock(t, i) {
   const again = t.takeAgain ? tag(t.takeAgain === 'yes' ? 'Would take it again' : 'Would not take it again', t.takeAgain === 'yes' ? 'good' : 'bad') : '';
   return `<article class="card span3 trade-d" id="t-${t.id}">
     <div class="card-h"><h2>Trade ${i + 1} · ${esc(t.instrument || '')} · <span class="${t.dir === 'short' ? 'neg' : 'pos'}">${t.dir === 'short' ? 'Short' : 'Long'}</span><span class="muted">${t.time ? ' · ' + esc(t.time) + ' ET' : ''}${t.entryTf ? ' · ' + esc(t.entryTf) : ''}</span></h2>
-      <span class="trade-h-r"><span class="trade-r mono ${cls(r)}">${r == null ? '<span class="muted">open</span>' : fmtR(r)} <span class="small">${fmtUsd(p)}</span></span><button type="button" class="btn small" data-card="${i}">Trade card</button></span></div>
+      <span class="trade-h-r"><span class="trade-r mono ${cls(r)}">${t.skip ? '<span class="muted">not counted</span>' : r == null ? '<span class="muted">open</span>' : fmtR(r)} <span class="small">${fmtUsd(p)}</span></span><button type="button" class="btn small" data-card="${i}">Trade card</button></span></div>
     <div class="trade-grid">
       <div>
         <dl class="kv">
@@ -1590,8 +1590,8 @@ async function viewForm(id) {
   const card = i => $(`#trades .trade[data-ti="${i}"]`);
   const tradeCard = (t, i) => {
     const insts = [...new Set([...st.instruments.map(x => x.name), t.instrument].filter(Boolean))];
-    return `<div class="trade" data-ti="${i}">
-      <div class="trade-h"><h3>Trade ${i + 1}</h3><span class="trade-sum mono" data-sum></span><button type="button" class="icon-btn" data-rm-trade aria-label="Remove trade ${i + 1}">×</button></div>
+    return `<div class="trade${t.skip ? ' skipped' : ''}" data-ti="${i}">
+      <div class="trade-h"><h3>Trade ${i + 1}</h3><span class="trade-sum mono" data-sum></span><button type="button" class="btn small" data-skip aria-pressed="${t.skip ? 'true' : 'false'}" title="Opened by mistake and closed right after: left out of every statistic">${t.skip ? 'Opened by mistake · not counted' : 'Opened by mistake'}</button><button type="button" class="icon-btn" data-rm-trade aria-label="Remove trade ${i + 1}">×</button></div>
       <div class="fgrid">
         <label class="fld"><span>Instrument</span><select data-t="instrument">${insts.map(x => `<option ${x === t.instrument ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
         <div class="fld"><span>Direction</span>${tseg('dir', [['long', 'Long'], ['short', 'Short']], t.dir, 'pn')}</div>
@@ -1609,7 +1609,7 @@ async function viewForm(id) {
       <div class="fld"><span>Did I follow my rules on this trade? <span class="muted">Valid = yes</span></span>${tseg('followed', [['yes', 'Yes · valid'], ['no', 'No · invalid']], t.followed === true ? 'yes' : t.followed === false ? 'no' : '', 'pn')}</div>
       <div data-broke ${t.followed === false ? '' : 'hidden'}><p class="sub-h">Which rule broke</p>${tchips('broke', RULE_BREAKS, t.broke || [], 'bad')}</div>
       <div class="fld"><span>Read in force when I entered</span>${tseg('readDir', [['', 'Same as 9:30'], ['bull', 'Bullish'], ['bear', 'Bearish'], ['none', 'Neutral']], t.readDir || '')}<span class="hint">Only change it if your read flipped during the day.</span></div>
-      <div class="fld"><span>Did I trade the pair that led the move?</span>${tseg('ledPair', [['yes', 'Yes'], ['no', 'No']], t.ledPair || '')}<span class="hint">Manipulation: the pair that failed to take the level leads. Breakout: the pair that took it and kept going.</span></div>
+      <div class="fld"><span>Did I trade the pair that showed immediate strength at the time of entry?</span>${tseg('ledPair', [['yes', 'Yes'], ['no', 'No']], t.ledPair || '')}<span class="hint">Judge the moment you entered, not the day: one pair can lead the move overall while the other was clearly stronger right then.</span></div>
       <div class="fld"><span>Stop loss</span>${tseg('stopMgmt', Object.entries(STOP_MGMT), t.stopMgmt || '')}</div>
       <div><p class="sub-h">Exits <span class="muted">· only if you took partials</span></p>
         <div class="lines" data-exits></div>
@@ -1647,7 +1647,7 @@ async function viewForm(id) {
     const c = card(i), t = d.trades[i], v = asTrade(d, t);
     const e = num(t.entry), s = num(t.stop), pts = e != null && s != null ? Math.abs(e - s) : null, r = tradeR(v), room = roomR(v), lots = suggestedLots(v);
     $('[data-sum]', c).innerHTML = [pts != null ? pts.toFixed(1) + ' pts' : '', sizeOf(v) != null ? sizeOf(v) + ' lots' : '', room != null ? `room ${room.toFixed(1)}R` : '',
-      r != null ? `<b class="${cls(r)}">${fmtR(r)}</b>` : ''].filter(Boolean).join(' · ');
+      t.skip ? '<b class="muted">not counted</b>' : r != null ? `<b class="${cls(r)}">${fmtR(r)}</b>` : ''].filter(Boolean).join(' · ');
     $('[data-t="size"]', c).placeholder = lots != null ? lots.toFixed(2) + ' (calculated)' : '';
     const risk = num(t.riskUsd);
     $('[data-hint="riskUsd"]', c).textContent = risk != null && st.accountSize ? `${(risk / st.accountSize * 100).toFixed(2)}% of $${Number(st.accountSize).toLocaleString('en-US')}` : '';
@@ -1683,6 +1683,14 @@ async function viewForm(id) {
     if (b.matches('[data-rm-trade]')) {
       if ((has(t.entry) || has(t.pnl)) && !confirm(`Remove trade ${i + 1}?`)) return;
       d.trades.splice(i, 1); renderTrades(); return;
+    }
+    if (b.matches('[data-skip]')) {
+      t.skip = !t.skip;
+      if (!t.skip) delete t.skip;
+      b.setAttribute('aria-pressed', String(!!t.skip));
+      b.textContent = t.skip ? 'Opened by mistake · not counted' : 'Opened by mistake';
+      c.classList.toggle('skipped', !!t.skip);
+      updateTrade(i); refresh(); return;
     }
     if (b.matches('[data-add-exit]')) {
       const left = Math.max(0, 100 - t.exits.reduce((a, x) => a + (num(x.pct) || 0), 0));
